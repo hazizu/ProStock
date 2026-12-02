@@ -122,4 +122,61 @@ router.get("/low-stock", async (req, res) => {
   }
 });
 
+router.get("/stats", async (req, res) => {
+  try {
+    const stats = await Product.aggregate([
+      {
+        $group: {
+          _id: null,
+
+          // Nombre total de produits
+          totalProducts: {
+            $sum: 1
+          },
+
+          // Produits en stock faible
+          lowStock: {
+            $sum: {
+              $cond: [
+                {
+                  $and: [
+                    { $gt: ["$quantity", 0] },
+                    { $lte: ["$quantity", "$minimumStock"] }
+                  ]
+                },
+                1,
+                0
+              ]
+            }
+          },
+
+          // Produits en rupture
+          outOfStock: {
+            $sum: {
+              $cond: [
+                { $eq: ["$quantity", 0] },
+                1,
+                0
+              ]
+            }
+          }
+        }
+      }
+    ]);
+
+    return res.json({
+      totalProducts: stats[0]?.totalProducts ?? 0,
+      lowStock: stats[0]?.lowStock ?? 0,
+      outOfStock: stats[0]?.outOfStock ?? 0
+    });
+
+  } catch (error) {
+    console.error(error);
+
+    return res.status(500).json({
+      message: "Impossible de récupérer les statistiques du stock."
+    });
+  }
+});
+
 module.exports = router;
