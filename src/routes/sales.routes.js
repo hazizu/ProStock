@@ -257,7 +257,7 @@ router.get("/", async (req, res) => {
     }
 
     const sales = await Sale.find(filter)
-      .populate("createdBy", "name email")
+      .populate("createdBy", "name email role")
       .sort({ createdAt: -1 });
 
     return res.json(sales);
@@ -275,7 +275,7 @@ router.get("/:id", async (req, res) => {
 
     const sale = await Sale.findById(req.params.id).populate(
       "createdBy",
-      "name email"
+      "name email role"
     );
 
     if (!sale) {
@@ -335,6 +335,7 @@ router.post("/", async (req, res) => {
       return createdSale;
     });
 
+    await sale.populate("createdBy", "name role");
     return res.status(201).json(sale);
   } catch (error) {
     return handleError(res, error, "Impossible de créer la vente.");
@@ -410,6 +411,7 @@ router.patch("/:id", async (req, res) => {
       return currentSale;
     });
 
+    await sale.populate("createdBy", "name email role");
     return res.json(sale);
   } catch (error) {
     return handleError(res, error, "Impossible de modifier la vente.");
