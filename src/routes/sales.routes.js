@@ -47,6 +47,61 @@ function validateEnum(value, allowedValues, message) {
   return value;
 }
 
+function getCreatedAtFilter(query) {
+  const filter = {};
+  const range = {};
+
+  for (const [field, operator] of [
+    ["startDate", "$gte"],
+    ["endDate", "$lt"],
+  ]) {
+    const value = query[field];
+
+    if (value === undefined) {
+      continue;
+    }
+
+    if (
+      typeof value !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(value)
+    ) {
+      throw new RequestError(400, `${field} doit être au format YYYY-MM-DD.`);
+    }
+
+    const date = new Date(`${value}T00:00:00.000Z`);
+
+    if (
+      Number.isNaN(date.getTime()) ||
+      date.toISOString().slice(0, 10) !== value
+    ) {
+      throw new RequestError(400, `${field} n'est pas une date valide.`);
+    }
+
+    if (field === "endDate") {
+      date.setUTCDate(date.getUTCDate() + 1);
+    }
+
+    range[operator] = date;
+  }
+
+  if (
+    range.$gte &&
+    range.$lt &&
+    range.$gte.getTime() >= range.$lt.getTime()
+  ) {
+    throw new RequestError(
+      400,
+      "startDate doit être antérieure ou égale à endDate."
+    );
+  }
+
+  if (Object.keys(range).length > 0) {
+    filter.createdAt = range;
+  }
+
+  return filter;
+}
+
 function validateArticles(articles) {
   if (!Array.isArray(articles) || articles.length === 0) {
     throw new RequestError(400, "La vente doit contenir au moins un article.");
@@ -252,6 +307,111 @@ router.get("/", async (req, res) => {
     return res.json(sales);
   } catch (error) {
     return handleError(res, error, "Impossible de récupérer les ventes.");
+  }
+});
+
+// GET /api/sales/stats
+router.get("/stats", async (req, res) => {
+  try {
+    const match = getCreatedAtFilter(req.query);
+    const [result] = await Sale.aggregate([
+      { $match: match },
+      {
+        $facet: {
+          summary: [
+            {
+              $group: {
+                _id: null,
+                totalSales: { $sum: 1 },
+                paidSales: {
+                  $sum: { $cond: [{ $eq: ["$status", "paid"] }, 1, 0] },
+                },
+                pendingPayments: {
+                  $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] },
+                },
+                revenue: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "paid"] }, "$total", 0],
+                  },
+                },
+                pendingAmount: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "pending"] }, "$total", 0],
+                  },
+                },
+              },
+            },
+            {
+              $project: {
+                _id: 0,
+                totalSales: 1,
+                paidSales: 1,
+                pendingPayments: 1,
+                revenue: 1,
+                pendingAmount: 1,
+                averagePaidSale: {
+                  $cond: [
+                    { $gt: ["$paidSales", 0] },
+                    { $divide: ["$revenue", "$paidSales"] },
+                    0,
+                  ],
+                },
+              },
+            },
+          ],
+          paymentMethods: [
+            {
+              $group: {
+                _id: "$paymentMethod",
+                totalSales: { $sum: 1 },
+                paidSales: {
+                  $sum: { $cond: [{ $eq: ["$status", "paid"] }, 1, 0] },
+                },
+                pendingPayments: {
+                  $sum: { $cond: [{ $eq: ["$status", "pending"] }, 1, 0] },
+                },
+                revenue: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "paid"] }, "$total", 0],
+                  },
+                },
+                pendingAmount: {
+                  $sum: {
+                    $cond: [{ $eq: ["$status", "pending"] }, "$total", 0],
+                  },
+                },
+              },
+            },
+            { $sort: { _id: 1 } },
+            {
+              $project: {
+                _id: 0,
+                paymentMethod: "$_id",
+                totalSales: 1,
+                paidSales: 1,
+                pendingPayments: 1,
+                revenue: 1,
+                pendingAmount: 1,
+              },
+            },
+          ],
+        },
+      },
+    ]);
+
+    return res.json({
+      ...(result.summary[0] || {
+        totalSales: 0,
+        paidSales: 0,
+        pendingPayments: 0,
+        revenue: 0,
+        pendingAmount: 0,
+        averagePaidSale: 0,
+      }),
+      paymentMethods: result.paymentMethods,
+    });
+  } catch (error) {
+    return handleError(res, error, "Impossible de récupérer les statistiques des ventes.");
   }
 });
 
