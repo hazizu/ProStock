@@ -52,8 +52,6 @@ function validateArticles(articles) {
     throw new RequestError(400, "La vente doit contenir au moins un article.");
   }
 
-  const quantities = new Map();
-
   for (const article of articles) {
     if (
       !article ||
@@ -64,19 +62,10 @@ function validateArticles(articles) {
     ) {
       throw new RequestError(400, "Les articles de la vente sont invalides.");
     }
-
-    const productId = article.productId.toString();
-    const totalQuantity = (quantities.get(productId) || 0) + article.quantity;
-
-    if (!Number.isSafeInteger(totalQuantity)) {
-      throw new RequestError(400, "La quantité totale d'un produit est invalide.");
-    }
-
-    quantities.set(productId, totalQuantity);
   }
 
-  return [...quantities].map(([productId, quantity]) => ({
-    productId,
+  return articles.map(({ productId, quantity }) => ({
+    productId: productId.toString(),
     quantity,
   }));
 }
@@ -312,31 +301,39 @@ router.post("/", async (req, res) => {
             "Le statut de vente est invalide."
           );
 
-    const sale = await runTransaction(async (session) => {
-      const saleArticles = await buildSaleArticles(articles, [], session);
-      const createdSale = new Sale({
-        client,
-        articles: saleArticles,
-        paymentMethod,
-        status,
-        total: calculateTotal(saleArticles),
-        createdBy: req.user.id,
-      });
+    const sales = await runTransaction(async (session) => {
+      const createdSales = [];
 
-      await reconcileStock(
-        [],
-        saleArticles,
-        req.user.id,
-        createdSale._id,
-        "créée",
-        session
-      );
-      await createdSale.save({ session });
-      return createdSale;
+      for (const article of articles) {
+        const saleArticles = await buildSaleArticles([article], [], session);
+        const createdSale = new Sale({
+          client,
+          articles: saleArticles,
+          paymentMethod,
+          status,
+          total: calculateTotal(saleArticles),
+          createdBy: req.user.id,
+        });
+
+        await reconcileStock(
+          [],
+          saleArticles,
+          req.user.id,
+          createdSale._id,
+          "créée",
+          session
+        );
+        await createdSale.save({ session });
+        createdSales.push(createdSale);
+      }
+
+      return createdSales;
     });
 
-    await sale.populate("createdBy", "name role");
-    return res.status(201).json(sale);
+    await Promise.all(
+      sales.map((sale) => sale.populate("createdBy", "name role"))
+    );
+    return res.status(201).json(sales);
   } catch (error) {
     return handleError(res, error, "Impossible de créer la vente.");
   }
@@ -384,14 +381,24 @@ router.patch("/:id", async (req, res) => {
               saleStatuses,
               "Le statut de vente est invalide."
             );
-      const nextArticles =
-        updates.articles === undefined
-          ? currentSale.articles
-          : await buildSaleArticles(
-              validateArticles(updates.articles),
-              currentSale.articles,
-              session
-            );
+      let nextArticles = currentSale.articles;
+
+      if (updates.articles !== undefined) {
+        const validatedArticles = validateArticles(updates.articles);
+
+        if (validatedArticles.length !== 1) {
+          throw new RequestError(
+            400,
+            "Une vente ne peut contenir qu'un seul article."
+          );
+        }
+
+        nextArticles = await buildSaleArticles(
+          validatedArticles,
+          currentSale.articles,
+          session
+        );
+      }
 
       await reconcileStock(
         currentSale.articles,

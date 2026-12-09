@@ -53,8 +53,8 @@ const saleSchema = new mongoose.Schema(
       type: [saleArticleSchema],
       required: true,
       validate: {
-        validator: (articles) => articles.length > 0,
-        message: "Une vente doit contenir au moins un article.",
+        validator: (articles) => articles.length === 1,
+        message: "Une vente doit contenir exactement un article.",
       },
     },
     paymentMethod: {
