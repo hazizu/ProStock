@@ -2,6 +2,7 @@ const express = require("express");
 const mongoose = require("mongoose");
 
 const Product = require("../models/Product");
+const Sale = require("../models/Sale");
 const { authenticate } = require("../middleware/auth.middleware");
 
 const router = express.Router();
@@ -202,6 +203,16 @@ router.delete("/:id", async (req, res) => {
     if (!mongoose.isValidObjectId(req.params.id)) {
       return res.status(400).json({
         message: "Identifiant de produit invalide.",
+      });
+    }
+
+    const productInSale = await Sale.exists({
+      "articles.productId": req.params.id,
+    });
+
+    if (productInSale) {
+      return res.status(409).json({
+        message: "Ce produit figure dans l'historique des ventes et ne peut pas être supprimé.",
       });
     }
 

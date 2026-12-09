@@ -7,6 +7,7 @@ const usersRoutes = require("./routes/users.routes");
 const productsRoutes = require("./routes/products.routes");
 const stockRoutes = require("./routes/stock.routes");
 const categoriesRoutes = require("./routes/categories.routes");
+const salesRoutes = require("./routes/sales.routes");
 const app = express();
 
 app.disable("x-powered-by");
@@ -37,6 +38,7 @@ app.use("/api/users", usersRoutes);
 app.use("/api/categories", categoriesRoutes);
 app.use("/api/products", productsRoutes);
 app.use("/api/stock", stockRoutes);
+app.use("/api/sales", salesRoutes);
 
 
 // Route inconnue.
